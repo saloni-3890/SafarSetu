@@ -7,7 +7,9 @@ const {
     saveFcmToken
 } = require("../controllers/authController");
 
-const authenticateToken = require("../middleware/authMiddleware");
+const {
+    authenticateToken,
+} = require("../middleware/authMiddleware");
 
 const router = express.Router();
 

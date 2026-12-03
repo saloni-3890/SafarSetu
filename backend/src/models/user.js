@@ -33,6 +33,11 @@ const User = sequelize.define(
             type: DataTypes.STRING(20),
             allowNull: false,
         },
+        role: {
+    type: DataTypes.ENUM("USER", "ADMIN"),
+    allowNull: false,
+    defaultValue: "USER",
+},
         fcmToken: {
     type: DataTypes.TEXT,
     allowNull: true,

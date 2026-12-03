@@ -6,7 +6,9 @@ const {
     resolveSosAlert,
 } = require("../controllers/sosController");
 
-const authenticateToken = require("../middleware/authMiddleware");
+const {
+    authenticateToken,
+} = require("../middleware/authMiddleware");
 
 const router = express.Router();
 

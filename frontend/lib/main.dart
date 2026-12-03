@@ -4,10 +4,15 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'firebase_options.dart';
-import 'screens/home_screen.dart';
+import 'screens/main_navigation_screen.dart';
+import 'screens/emergency_contacts_screen.dart';
+import 'screens/ai_companion_screen.dart';
+import 'services/notification_service.dart';
 
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
     FlutterLocalNotificationsPlugin();
+
+// ================= SOS NOTIFICATION CHANNEL =================
 
 const AndroidNotificationChannel sosChannel = AndroidNotificationChannel(
   'sos_alerts',
@@ -17,15 +22,21 @@ const AndroidNotificationChannel sosChannel = AndroidNotificationChannel(
   playSound: true,
 );
 
+// ================= FCM BACKGROUND HANDLER =================
+
+@pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  debugPrint("FCM Background Message: ${message.messageId}");
+  debugPrint('FCM BACKGROUND MESSAGE: ${message.messageId}');
 }
+
+// ================= MAIN =================
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Firebase initialization
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // Local notification initialization
@@ -39,14 +50,20 @@ Future<void> main() async {
     settings: initializationSettings,
   );
 
-  // Create SOS notification channel
+  // Existing SOS notification channel
   await flutterLocalNotificationsPlugin
       .resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin
       >()
       ?.createNotificationChannel(sosChannel);
 
-  // FCM permission
+  // Tourist risk notification service
+  await NotificationService.instance.initialize();
+
+  // FCM background handler
+  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+
+  // Request notification permission
   final messaging = FirebaseMessaging.instance;
 
   final settings = await messaging.requestPermission(
@@ -55,48 +72,54 @@ Future<void> main() async {
     sound: true,
   );
 
-  debugPrint("FCM Permission: ${settings.authorizationStatus}");
+  debugPrint('FCM PERMISSION: ${settings.authorizationStatus}');
 
-  // FCM token
+  // Get FCM token for debugging.
+  // Actual registration happens after successful login.
   final token = await messaging.getToken();
 
-  debugPrint("🔥 FCM TOKEN: $token");
+  debugPrint('FCM TOKEN: $token');
 
-  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  // ================= FOREGROUND FCM MESSAGES =================
 
-  debugPrint("🚀 ABOUT TO RUN APP");
-
-  runApp(const SheShieldApp());
-
-  debugPrint("🚀 RUN APP CALLED");
-
-  // Foreground messages
   FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
-    debugPrint("🔥 FCM FOREGROUND MESSAGE: ${message.messageId}");
+    debugPrint('FCM FOREGROUND MESSAGE: ${message.messageId}');
 
     final notification = message.notification;
 
-    if (notification != null) {
-      await flutterLocalNotificationsPlugin.show(
-        id: notification.hashCode,
-        title: notification.title ?? "SOS ALERT",
-        body: notification.body ?? "Emergency alert received",
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'sos_alerts',
-            'SOS Alerts',
-            channelDescription: 'Emergency SOS notifications',
-            importance: Importance.max,
-            priority: Priority.high,
-            playSound: true,
-          ),
+    if (notification == null) return;
+
+    final isRiskAlert = message.data['type']?.toString() == 'TOURIST_RISK';
+
+    await flutterLocalNotificationsPlugin.show(
+      id: notification.hashCode,
+      title:
+          notification.title ??
+          (isRiskAlert ? 'TOURIST RISK ALERT' : 'SOS ALERT'),
+      body: notification.body ?? 'New safety notification received',
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          isRiskAlert ? 'authority_risk_alerts' : 'sos_alerts',
+          isRiskAlert ? 'Authority Risk Alerts' : 'SOS Alerts',
+          channelDescription: isRiskAlert
+              ? 'High-risk tourist safety notifications'
+              : 'Emergency SOS notifications',
+          importance: Importance.max,
+          priority: Priority.high,
+          playSound: true,
         ),
-      );
-    }
+      ),
+    );
   });
 
+  debugPrint('ABOUT TO RUN APP');
+
   runApp(const SheShieldApp());
+
+  debugPrint('RUN APP CALLED');
 }
+
+// ================= APPLICATION =================
 
 class SheShieldApp extends StatelessWidget {
   const SheShieldApp({super.key});
@@ -106,12 +129,19 @@ class SheShieldApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'SheShield AI',
+
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'Roboto',
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.pink),
       ),
-      home: const HomeScreen(),
+
+      home: const MainNavigationScreen(),
+
+      routes: {
+        '/emergency-contacts': (context) => const EmergencyContactsScreen(),
+        '/ai-companion': (context) => const AiCompanionScreen(),
+      },
     );
   }
 }

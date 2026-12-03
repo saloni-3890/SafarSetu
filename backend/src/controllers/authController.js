@@ -1,16 +1,27 @@
+
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
 const register = async (req, res) => {
     try {
-        const { name, email, password, phone } = req.body;
+        const { name, email, password, phone, role } = req.body;
 
-        // Check required fields
-        if (!name || !email || !password || !phone) {
+        if (!name || !email || !password || !phone || !role) {
             return res.status(400).json({
                 success: false,
                 message: "All fields are required",
+            });
+        }
+
+        // Only allow supported roles
+        const allowedRoles = ["USER", "ADMIN"];
+        const selectedRole = role.toUpperCase();
+
+        if (!allowedRoles.includes(selectedRole)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid role selected",
             });
         }
 
@@ -29,12 +40,13 @@ const register = async (req, res) => {
         // Hash password
         const hashedPassword = await bcrypt.hash(password, 10);
 
-        // Create user
+        // Create user with selected role
         const user = await User.create({
             name,
             email,
             password: hashedPassword,
             phone,
+            role: selectedRole,
         });
 
         return res.status(201).json({
@@ -45,6 +57,7 @@ const register = async (req, res) => {
                 name: user.name,
                 email: user.email,
                 phone: user.phone,
+                role: user.role,
             },
         });
 
@@ -57,7 +70,6 @@ const register = async (req, res) => {
         });
     }
 };
-
 
 const login = async (req, res) => {
     try {
@@ -97,6 +109,7 @@ const login = async (req, res) => {
             {
                 id: user.id,
                 email: user.email,
+                role: user.role,
             },
             process.env.JWT_SECRET,
             {
@@ -113,20 +126,20 @@ const login = async (req, res) => {
                 name: user.name,
                 email: user.email,
                 phone: user.phone,
+                role: user.role,
             },
         });
 
     } catch (error) {
-    console.error("========== LOGIN ERROR ==========");
-    console.error(error);
-    console.error("=================================");
+        console.error("Login error:", error);
 
-    return res.status(500).json({
-        success: false,
-        message: error.message,
-    });
-}
+        return res.status(500).json({
+            success: false,
+            message: "Server error",
+        });
+    }
 };
+
 const saveFcmToken = async (req, res) => {
     try {
         const { fcmToken } = req.body;
@@ -148,7 +161,6 @@ const saveFcmToken = async (req, res) => {
         }
 
         user.fcmToken = fcmToken;
-
         await user.save();
 
         return res.status(200).json({
@@ -165,10 +177,11 @@ const saveFcmToken = async (req, res) => {
         });
     }
 };
+
 const getMe = async (req, res) => {
     try {
         const user = await User.findByPk(req.user.id, {
-            attributes: ["id", "name", "email", "phone"],
+            attributes: ["id", "name", "email", "phone", "role"],
         });
 
         if (!user) {
@@ -192,10 +205,10 @@ const getMe = async (req, res) => {
         });
     }
 };
+
 module.exports = {
     register,
     login,
     getMe,
-     saveFcmToken,
-
+    saveFcmToken,
 };

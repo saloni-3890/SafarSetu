@@ -9,7 +9,9 @@ const {
  linkContactUser,
 } = require("../controllers/emergencyContactController");
 
-const authenticateToken = require("../middleware/authMiddleware");
+const {
+    authenticateToken,
+} = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
