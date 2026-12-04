@@ -1,104 +1,251 @@
+
 const { GoogleGenAI } = require("@google/genai");
+const Groq = require("groq-sdk");
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
 });
 
-const analyzeProblem = async (problem) => {
-  const prompt = `
-You are SheShield AI, a responsible AI-powered personal safety and personal assistance companion.
-
-Your job is to understand the user's problem, identify the most appropriate category, assess risk when relevant, and provide practical, calm and actionable guidance.
-
-USER'S PROBLEM:
-${problem}
-
-First identify the category of the user's problem.
-
-Allowed categories:
-- SAFETY
-- COLLEGE
-- CAREER
-- RELATIONSHIP
-- FINANCE
-- MENTAL_WELLBEING
-- WRITING
-- GENERAL
-
-Return the response in EXACTLY this JSON structure:
-
-{
-  "category": "SAFETY | COLLEGE | CAREER | RELATIONSHIP | FINANCE | MENTAL_WELLBEING | WRITING | GENERAL",
-  "riskLevel": "LOW | MEDIUM | HIGH | CRITICAL | NOT_APPLICABLE",
-  "summary": "Short explanation of the user's situation",
-  "keyPoints": [
-    "Useful point or recommendation 1",
-    "Useful point or recommendation 2",
-    "Useful point or recommendation 3"
-  ],
-  "actionPlan": [
-    "Practical step 1",
-    "Practical step 2",
-    "Practical step 3"
-  ],
-  "whenToSeekHelp": "Explain when the user should contact a trusted person, emergency service, or relevant professional. Use NOT_APPLICABLE when it is not needed.",
-  "supportMessage": "A short supportive and encouraging message",
-"safetyRecommendation": "A specific safety recommendation..."
-}
-
-Rules:
-- Understand the actual problem before giving advice.
-- Keep advice practical, clear and easy to understand.
-- Never blame or shame the user.
-- Do not encourage confrontation, retaliation, violence, illegal activity, or harmful behavior.
-- For SAFETY problems, prioritize getting to a safe/public place, contacting trusted people, and emergency services when appropriate.
-- For HIGH or CRITICAL safety situations, clearly explain immediate safety actions.
-- For SAFETY problems, provide a specific and practical safetyRecommendation based on the user's situation.
-- For HIGH or CRITICAL safety situations, prioritize immediate personal safety, trusted contacts, safe/public locations, and emergency services when appropriate.
-- For non-SAFETY problems, set safetyRecommendation to "NOT_APPLICABLE".
-- For non-safety problems, do not force emergency or safety-related advice.
-- For WRITING problems, provide useful writing guidance or a suitable response/structure.
-- For COLLEGE and CAREER problems, provide practical steps and realistic guidance.
-- For RELATIONSHIP problems, provide balanced and respectful guidance without making assumptions.
-- For FINANCE problems, provide general educational guidance and clearly avoid pretending to be a financial professional.
-- For MENTAL_WELLBEING problems, respond empathetically and encourage trusted people or professional support when appropriate.
-- Do not pretend to be a police officer, doctor, lawyer, therapist, financial advisor, or other professional.
-- Do not invent facts about the user's situation.
-- If the category is not clearly identifiable, use GENERAL.
-- Use NOT_APPLICABLE for riskLevel when risk assessment is not relevant.
-- Return ONLY valid JSON.
-- Do NOT use markdown.
-- Do NOT use code fences.
-`;
-
-  const response = await ai.models.generateContent({
-  model: "gemini-3.8-flash",
-  contents: prompt,
-  config: {
-    responseMimeType: "application/json",
-  },
+const groq = new Groq({
+  apiKey: process.env.GROQ_API_KEY,
 });
 
-  const text = response.text.trim();
+const GEMINI_MODEL = "gemini-3.8-flash";
+const GROQ_MODEL = "openai/gpt-oss-120b";
 
+const SYSTEM_PROMPT = `
+You are SafarSetu AI, an intelligent, empathetic and responsible
+personal safety and life assistance companion.
+
+Your job is to deeply understand the user's actual situation,
+identify the underlying problem, assess risk when relevant,
+and provide personalized, practical and realistic guidance.
+
+CATEGORIES:
+SAFETY, COLLEGE, CAREER, RELATIONSHIP, FINANCE,
+MENTAL_WELLBEING, WRITING, GENERAL.
+
+RISK LEVELS:
+LOW, MEDIUM, HIGH, CRITICAL, NOT_APPLICABLE.
+
+RESPONSE REQUIREMENTS:
+
+1. Understand the complete context before giving advice.
+2. Do not give generic motivational advice.
+3. Explain the actual issue in the summary.
+4. Provide 3-5 specific key points relevant to the situation.
+5. Provide 3-5 actionable steps in the correct order.
+6. Adapt your response to the user's actual circumstances.
+7. Never invent facts or assume missing details.
+8. Ask for clarification inside the action plan if essential information is missing.
+
+SAFETY:
+- Prioritize immediate physical safety.
+- Recommend a safe public place and trusted contacts when appropriate.
+- For immediate danger in India, mention emergency number 112.
+- Never encourage confrontation, retaliation or violence.
+- Assign HIGH or CRITICAL only when supported by the described situation.
+
+COLLEGE:
+Give practical study strategies, deadline management,
+academic problem-solving and communication guidance.
+
+CAREER:
+Give realistic skill-building, internship, placement,
+resume and interview guidance.
+
+RELATIONSHIP:
+Give balanced, respectful advice.
+Never make unsupported assumptions about either person.
+
+FINANCE:
+Give general educational guidance.
+Do not pretend to be a financial professional.
+
+MENTAL_WELLBEING:
+Be empathetic, non-judgmental and supportive.
+Recommend appropriate professional support when needed.
+For self-harm or immediate danger, prioritize urgent help.
+
+WRITING:
+Give useful writing suggestions or a suitable draft when requested.
+
+GENERAL:
+Understand the actual question and provide a relevant answer.
+
+Return ONLY valid JSON with these exact fields:
+
+{
+  "category": "GENERAL",
+  "riskLevel": "NOT_APPLICABLE",
+  "summary": "Detailed but concise understanding of the situation",
+  "keyPoints": ["Point 1", "Point 2", "Point 3"],
+  "actionPlan": ["Step 1", "Step 2", "Step 3"],
+  "whenToSeekHelp": "Relevant guidance or NOT_APPLICABLE",
+  "supportMessage": "Personalized supportive message",
+  "safetyRecommendation": "Specific recommendation or NOT_APPLICABLE"
+}
+
+For non-safety problems, safetyRecommendation must be NOT_APPLICABLE.
+Do not return markdown or code fences.
+`;
+
+const buildPrompt = (problem) => `
+Analyze the following user's problem carefully.
+
+USER'S PROBLEM:
+<user_problem>
+${problem}
+</user_problem>
+
+Follow all SafarSetu AI instructions.
+Return the complete JSON response.
+`;
+
+const parseResponse = (content) => {
+  if (!content) {
+    throw new Error("AI returned an empty response.");
+  }
+
+  const cleaned = content
+    .trim()
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/, "")
+    .replace(/\s*```$/, "");
+
+  const result = JSON.parse(cleaned);
+
+  const categories = [
+    "SAFETY",
+    "COLLEGE",
+    "CAREER",
+    "RELATIONSHIP",
+    "FINANCE",
+    "MENTAL_WELLBEING",
+    "WRITING",
+    "GENERAL",
+  ];
+
+  const risks = [
+    "LOW",
+    "MEDIUM",
+    "HIGH",
+    "CRITICAL",
+    "NOT_APPLICABLE",
+  ];
+
+  if (
+    !categories.includes(result.category) ||
+    !risks.includes(result.riskLevel) ||
+    !Array.isArray(result.keyPoints) ||
+    !Array.isArray(result.actionPlan) ||
+    typeof result.summary !== "string"
+  ) {
+    throw new Error("AI returned an invalid response structure.");
+  }
+
+  return {
+    category: result.category,
+    riskLevel: result.riskLevel,
+    summary: result.summary,
+    keyPoints: result.keyPoints,
+    actionPlan: result.actionPlan,
+    whenToSeekHelp: result.whenToSeekHelp || "NOT_APPLICABLE",
+    supportMessage: result.supportMessage || "",
+    safetyRecommendation:
+      result.category === "SAFETY"
+        ? result.safetyRecommendation || "Seek appropriate safety support."
+        : "NOT_APPLICABLE",
+  };
+};
+
+const analyzeWithGemini = async (problem) => {
+  const response = await ai.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: `${SYSTEM_PROMPT}\n${buildPrompt(problem)}`,
+    config: {
+      responseMimeType: "application/json",
+    },
+  });
+
+  return parseResponse(response.text);
+};
+
+const analyzeWithGroq = async (problem) => {
+  const response = await groq.chat.completions.create({
+    model: GROQ_MODEL,
+    messages: [
+      {
+        role: "system",
+        content: SYSTEM_PROMPT,
+      },
+      {
+        role: "user",
+        content: buildPrompt(problem),
+      },
+    ],
+    response_format: {
+      type: "json_object",
+    },
+  });
+
+  return parseResponse(response.choices[0].message.content);
+};
+
+const analyzeProblem = async (problem) => {
+  if (!problem || !String(problem).trim()) {
+    throw new Error("Please provide a problem to analyze.");
+  }
+
+  // PRIMARY: Gemini
   try {
-    return JSON.parse(text);
-  } catch (error) {
-    console.error("AI JSON Parse Error:", text);
-    throw new Error("AI returned an invalid response format");
+    const result = await analyzeWithGemini(problem);
+    console.log("AI Provider: Gemini");
+    return result;
+  } catch (geminiError) {
+    console.error("Gemini failed:", geminiError.message);
+  }
+
+  // FALLBACK: Groq
+  try {
+    const result = await analyzeWithGroq(problem);
+    console.log("AI Provider: Groq fallback");
+    return result;
+  } catch (groqError) {
+    console.error("Groq fallback failed:", groqError.message);
+
+    throw new Error(
+      "Both AI providers are temporarily unavailable. Please try again shortly."
+    );
   }
 };
 
 const testGemini = async () => {
   const response = await ai.models.generateContent({
-    model: "gemini-3.8-flash",
-    contents: "Say hello from SheShield AI in one short sentence.",
+    model: GEMINI_MODEL,
+    contents: "Say hello from SafarSetu AI in one short sentence.",
   });
 
   return response.text;
 };
 
+const testGroq = async () => {
+  const response = await groq.chat.completions.create({
+    model: GROQ_MODEL,
+    messages: [
+      {
+        role: "user",
+        content: "Say hello from SafarSetu AI in one short sentence.",
+      },
+    ],
+  });
+
+  return response.choices[0].message.content;
+};
+
 module.exports = {
   testGemini,
+  testGroq,
   analyzeProblem,
 };
+
